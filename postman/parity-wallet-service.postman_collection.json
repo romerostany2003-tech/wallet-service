@@ -1,0 +1,655 @@
+{
+  "info": {
+    "_postman_id": "785e4f9d-3793-45d3-9364-16b877b32238",
+    "name": "Parity Wallet Service",
+    "description": "Postman collection for every endpoint currently exposed by parity-wallet-service.\n\nValid inputs:\n- ownerId: UUID\n- ownerType: CUSTOMER | MERCHANT | PLATFORM\n- accountType: WALLET | SETTLEMENT\n- currency: INR | USD | EUR\n- amount: positive decimal, at most 15 integer digits and 4 fractional digits\n- reference: non-blank string, maximum 255 characters\n- Idempotency-Key: UUID; required for credit and debit\n\nRun the Happy Path folder in order. Create Account generates an ownerId and saves the returned accountId. Credit and Debit generate keys that their replay and conflict requests reuse.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:9092",
+      "type": "string"
+    },
+    {
+      "key": "ownerId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "accountId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "creditIdempotencyKey",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "debitIdempotencyKey",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Happy Path",
+      "description": "Run these requests in order to create an INR wallet, credit it, replay the credit, debit it, replay the debit, and retrieve its history.",
+      "item": [
+        {
+          "name": "1. Create Account",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('ownerId', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 201) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set('accountId', body.accountId);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ownerId\": \"{{ownerId}}\",\n  \"ownerType\": \"CUSTOMER\",\n  \"accountType\": \"WALLET\",\n  \"currency\": \"INR\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/accounts",
+            "description": "Creates an account with zero balance and ACTIVE status. Potential enum values: ownerType = CUSTOMER, MERCHANT, PLATFORM; accountType = WALLET, SETTLEMENT; currency = INR, USD, EUR. The four-field business identity must be unique."
+          }
+        },
+        {
+          "name": "2. Get Account",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/accounts/{{accountId}}",
+            "description": "Returns the account identified by accountId. accountId must be a UUID."
+          }
+        },
+        {
+          "name": "3. Credit Account",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('creditIdempotencyKey', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Direction is CREDIT', function () {",
+                  "    pm.expect(pm.response.json().direction).to.eql('CREDIT');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{creditIdempotencyKey}}",
+                "description": "A UUID generated by the pre-request script."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 1000.0000,\n  \"currency\": \"INR\",\n  \"reference\": \"Initial wallet funding\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/accounts/{{accountId}}/credit",
+            "description": "Adds funds and creates a CREDIT transaction. amount must be greater than zero with no more than 15 integer digits and 4 fractional digits. currency must match the account. reference is required and may contain at most 255 characters."
+          }
+        },
+        {
+          "name": "4. Replay Same Credit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Replay returns 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{creditIdempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 1000.0000,\n  \"currency\": \"INR\",\n  \"reference\": \"Initial wallet funding\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/accounts/{{accountId}}/credit",
+            "description": "Uses the same key and identical payload as Credit Account. It must return the existing transaction without changing the balance again."
+          }
+        },
+        {
+          "name": "5. Debit Account",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('debitIdempotencyKey', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 201 Created', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "pm.test('Direction is DEBIT', function () {",
+                  "    pm.expect(pm.response.json().direction).to.eql('DEBIT');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{debitIdempotencyKey}}",
+                "description": "A UUID generated by the pre-request script."
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 250.5000,\n  \"currency\": \"INR\",\n  \"reference\": \"Order payment ORDER-1001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/accounts/{{accountId}}/debit",
+            "description": "Removes funds and creates a DEBIT transaction. The account must be ACTIVE and must have enough balance. The same amount, currency, and reference rules as credit apply."
+          }
+        },
+        {
+          "name": "6. Replay Same Debit",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Replay returns 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{debitIdempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 250.5000,\n  \"currency\": \"INR\",\n  \"reference\": \"Order payment ORDER-1001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/accounts/{{accountId}}/debit",
+            "description": "Uses the same key and identical payload as Debit Account. It returns the existing transaction without subtracting the balance again."
+          }
+        },
+        {
+          "name": "7. List Transactions",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('Response contains a page of transactions', function () {",
+                  "    pm.expect(pm.response.json().content).to.be.an('array');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/accounts/{{accountId}}/transactions?page=0&size=20",
+            "description": "Returns transactions newest first. Potential query inputs: page is zero-based; size defaults to 20. Example alternatives: page=1&size=10 or page=0&size=1."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Potential Inputs and Error Cases",
+      "description": "Run the Happy Path folder first so accountId, ownerId, and the idempotency keys are populated.",
+      "item": [
+        {
+          "name": "Duplicate Account - 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Duplicate business identity returns 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ownerId\": \"{{ownerId}}\",\n  \"ownerType\": \"CUSTOMER\",\n  \"accountType\": \"WALLET\",\n  \"currency\": \"INR\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/accounts",
+            "description": "Repeats the same ownerId, ownerType, accountType, and currency. The database business-key constraint should reject it."
+          }
+        },
+        {
+          "name": "Credit Currency Mismatch - 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Currency mismatch returns 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 50.0000,\n  \"currency\": \"USD\",\n  \"reference\": \"Wrong currency example\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/accounts/{{accountId}}/credit",
+            "description": "The Happy Path account is INR, so an otherwise valid USD credit returns a currency conflict."
+          }
+        },
+        {
+          "name": "Debit Insufficient Funds - 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Insufficient balance returns 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 999999999999999.0000,\n  \"currency\": \"INR\",\n  \"reference\": \"Insufficient funds example\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/accounts/{{accountId}}/debit",
+            "description": "Uses the maximum permitted 15-digit integer amount, which should exceed the sample account balance."
+          }
+        },
+        {
+          "name": "Idempotency Conflict - 409",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Changed payload with reused key returns 409', function () {",
+                  "    pm.response.to.have.status(409);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{creditIdempotencyKey}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 1001.0000,\n  \"currency\": \"INR\",\n  \"reference\": \"Initial wallet funding\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/accounts/{{accountId}}/credit",
+            "description": "Reuses the successful credit key but changes the amount. The service should reject the key reuse instead of creating another transaction."
+          }
+        },
+        {
+          "name": "Invalid Zero Amount - 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Validation failure returns 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 0,\n  \"currency\": \"INR\",\n  \"reference\": \"Invalid amount example\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/accounts/{{accountId}}/credit",
+            "description": "Zero and negative amounts violate @Positive and return 400. Amounts with more than 4 decimal places or more than 15 integer digits are also invalid."
+          }
+        },
+        {
+          "name": "Blank Reference - 400",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Blank reference returns 400', function () {",
+                  "    pm.response.to.have.status(400);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 10.0000,\n  \"currency\": \"INR\",\n  \"reference\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/accounts/{{accountId}}/credit",
+            "description": "reference is required, cannot be empty or whitespace-only, and cannot exceed 255 characters."
+          }
+        },
+        {
+          "name": "Account Not Found - 404",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Unknown account returns 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/accounts/00000000-0000-0000-0000-000000000000",
+            "description": "Uses a syntactically valid UUID that should not exist. A malformed UUID is a different binding error."
+          }
+        },
+        {
+          "name": "Transactions Page Size 1",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status is 200 OK', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "pm.test('At most one item is returned', function () {",
+                  "    pm.expect(pm.response.json().content.length).to.be.at.most(1);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/accounts/{{accountId}}/transactions?page=0&size=1",
+            "description": "Demonstrates Spring Pageable query parameters with a one-item page."
+          }
+        }
+      ]
+    }
+  ]
+}
