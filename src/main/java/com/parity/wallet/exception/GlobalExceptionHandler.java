@@ -30,7 +30,8 @@ public class GlobalExceptionHandler {
 
         ErrorResponse response = new ErrorResponse(message, 400, LocalDateTime.now());
 
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+        return ResponseEntity
+                .status(HttpStatus.BAD_REQUEST)
                 .body(response);
     }
 
@@ -72,6 +73,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AccountAlreadyExistsException.class)
     public ResponseEntity<ErrorResponse> handleAccountAlreadyExistsException(AccountAlreadyExistsException exception) {
         ErrorResponse response = new ErrorResponse(exception.getMessage(), HttpStatus.CONFLICT.value(), LocalDateTime.now());
+
         return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
     }
 }
